@@ -1,4 +1,3 @@
-
 import discord
 
 from discord import app_commands
@@ -14,8 +13,7 @@ from core.ofertas import (
 
 from core.vitrine import obter_aba_ofertas
 
-from views.embeds import criar_embed_ofertas
-from views.ofertas import PainelOfertasView
+from views.editorial import EditorialView
 
 from utils.logger import logger
 
@@ -51,19 +49,16 @@ class Ofertas(commands.Cog):
                 )
                 return
 
-            embed = criar_embed_ofertas(
-                jogos,
-                categoria,
-            )
-
-            view = PainelOfertasView(
+            view = EditorialView(
                 jogos=jogos,
                 autor_id=interaction.user.id,
                 categoria=categoria,
             )
 
             mensagem = await interaction.edit_original_response(
-                embed=embed,
+                content=None,
+                embed=None,
+                attachments=view.criar_anexos(),
                 view=view,
             )
 

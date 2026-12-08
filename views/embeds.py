@@ -1,89 +1,215 @@
 
 import discord
 
+from datetime import datetime, timezone
+
 from config import (
-    COR_PRINCIPAL,
+    COR_DESTAQUE,
     COR_SUCESSO,
+    COR_PREMIUM,
     COR_HYPE,
-    EMOJIS_RANK,
+    COR_INDIES,
 )
 
 
-def criar_embed_ofertas(jogos, categoria="premium"):
-    configuracoes = {
-        "premium": (
-            "🏆 Melhores Ofertas Premium",
-            COR_PRINCIPAL,
+CATEGORIAS = {
+    "premium": {
+        "titulo": "The Premium Drop.",
+        "subtitulo": "PREMIUM COLLECTION",
+        "descricao": (
+            "Uma curadoria de títulos bem avaliados "
+            "com descontos expressivos."
         ),
-        "hype": (
-            "🔥 Radar de Jogos Populares",
-            COR_HYPE,
+        "cor": COR_PREMIUM,
+    },
+    "hype": {
+        "titulo": "The Popular Drop.",
+        "subtitulo": "COMMUNITY FAVORITES",
+        "descricao": (
+            "Os favoritos da comunidade "
+            "Steam em promoção."
         ),
-        "indies": (
-            "💎 Joias Escondidas",
-            COR_SUCESSO,
+        "cor": COR_HYPE,
+    },
+    "indies": {
+        "titulo": "Hidden Gems.",
+        "subtitulo": "DISCOVERY COLLECTION",
+        "descricao": (
+            "Experiências memoráveis. "
+            "Preços surpreendentes."
         ),
-        "vitrine": (
-            "🎮 Vitrine de Ofertas Steam",
-            COR_PRINCIPAL,
+        "cor": COR_INDIES,
+    },
+    "vitrine": {
+        "titulo": "Steam Spotlight.",
+        "subtitulo": "STORE SELECTION",
+        "descricao": (
+            "Uma seleção dos destaques "
+            "da loja Steam Brasil."
         ),
-    }
+        "cor": COR_DESTAQUE,
+    },
+}
 
-    titulo, cor = configuracoes.get(
-        categoria, configuracoes["premium"]
+
+def obter_capa(app_id):
+    if not app_id:
+        return None
+
+    return (
+        "https://cdn.akamai.steamstatic.com/"
+        f"steam/apps/{app_id}/header.jpg"
     )
 
+
+def formatar_desconto(jogo):
+    desconto = str(
+        jogo.get("desconto_fmt", "0%")
+    )
+
+    return f"-{desconto.lstrip('-')}"
+
+
+def criar_embed_base(titulo, subtitulo, cor):
     embed = discord.Embed(
         title=titulo,
         color=cor,
+        timestamp=datetime.now(timezone.utc),
+    )
+
+    embed.set_author(
+        name=f"V A N I L L A  /  {subtitulo}"
+    )
+
+    embed.set_footer(
+        text="Vanilla Editorial • Steam Brasil"
+    )
+
+    return embed
+
+
+def formatar_linha(jogo, posicao=None):
+    nome = discord.utils.escape_markdown(
+        jogo["titulo"][:100]
+    )
+
+    desconto = formatar_desconto(jogo)
+    atual = jogo["preco_atual"]
+    original = jogo["preco_original"]
+    link = jogo["link"]
+
+    prefixo = (
+        f"`{posicao + 1:02d}` · "
+        if posicao is not None
+        else ""
+    )
+
+    return (
+        f"{prefixo}**[{nome}]({link})**\n"
+        f"`{desconto}` · **{atual}** · "
+        f"~~{original}~~"
+    )
+
+
+def criar_embed_ofertas(jogos, categoria="premium"):
+    estilo = CATEGORIAS.get(
+        categoria,
+        CATEGORIAS["premium"],
+    )
+
+    embed = criar_embed_base(
+        titulo=estilo["titulo"],
+        subtitulo=estilo["subtitulo"],
+        cor=estilo["cor"],
     )
 
     if not jogos:
         embed.description = (
-            "Nenhuma oferta encontrada no momento."
+            "Nenhuma oportunidade encontrada "
+            "nesta seleção."
         )
         return embed
 
-    linhas = []
+    destaque = jogos[0]
 
-    for i, jogo in enumerate(jogos[:20]):
-        rank = (
-            EMOJIS_RANK[i]
-            if i < len(EMOJIS_RANK)
-            else f"#{i + 1}"
+    nome = discord.utils.escape_markdown(
+        destaque["titulo"][:100]
+    )
+
+    desconto = formatar_desconto(destaque)
+
+    embed.description = (
+        f"*{estilo['descricao']}*\n\n"
+        f"### 01 / Destaque da seleção\n"
+        f"**[{nome}]({destaque['link']})**\n"
+        f"`{desconto}` · "
+        f"**{destaque['preco_atual']}** · "
+        f"~~{destaque['preco_original']}~~"
+    )
+
+    if destaque.get("nota"):
+        embed.description += (
+            f"\n-# {destaque['nota']} "
+            "de aprovação na Steam"
         )
 
-        nome = discord.utils.escape_markdown(
-            jogo["titulo"][:100]
+    capa = obter_capa(destaque.get("id"))
+
+    if capa:
+        embed.set_image(url=capa)
+
+    # Demais ofertas, divididas dinamicamente
+    # para respeitar os limites do Discord.
+
+    blocos = []
+    bloco_atual = []
+
+    for i, jogo in enumerate(jogos[1:20], start=1):
+        linha = formatar_linha(jogo, i)
+
+        candidato = "\n\n".join(
+            bloco_atual + [linha]
         )
 
-        desconto = jogo["desconto_fmt"]
-        atual = jogo["preco_atual"]
-        original = jogo["preco_original"]
-        link = jogo["link"]
+        if len(candidato) > 1000:
+            if bloco_atual:
+                blocos.append(
+                    "\n\n".join(bloco_atual)
+                )
 
-        linha = (
-            f"{rank} **[{nome}]({link})**\n"
-            f"└ `{desconto} OFF` | "
-            f"~~{original}~~ → **{atual}**"
+            bloco_atual = []
+
+        bloco_atual.append(linha)
+
+    if bloco_atual:
+        blocos.append(
+            "\n\n".join(bloco_atual)
         )
 
-        if jogo.get("nota"):
-            linha += f" | ⭐ {jogo['nota']}"
+    exibidos = 1
 
-        candidato = "\n\n".join(linhas + [linha])
+    for i, bloco in enumerate(blocos):
+        titulo_bloco = (
+            "02 / Outras oportunidades"
+            if i == 0
+            else "Continuação da seleção"
+        )
 
-        if len(candidato) > 4000:
+        if len(embed) + len(bloco) + len(titulo_bloco) > 5800:
             break
 
-        linhas.append(linha)
+        embed.add_field(
+            name=titulo_bloco,
+            value=bloco,
+            inline=False,
+        )
 
-    embed.description = "\n\n".join(linhas)
+        exibidos += bloco.count("\n\n") + 1
 
     embed.set_footer(
         text=(
-            f"Vanilla Engine • {len(linhas)} ofertas "
-            "• Preços regionais BRL"
+            f"Vanilla Editorial • "
+            f"{exibidos} ofertas • Steam Brasil"
         )
     )
 
@@ -91,61 +217,64 @@ def criar_embed_ofertas(jogos, categoria="premium"):
 
 
 def criar_embed_detalhes(jogo):
-    embed = discord.Embed(
-        title=jogo["titulo"][:256],
-        url=jogo["link"],
-        color=COR_PRINCIPAL,
+    desconto = jogo.get("desconto_raw", 0)
+
+    cor = (
+        COR_SUCESSO
+        if desconto >= 70
+        else COR_DESTAQUE
     )
 
-    if jogo.get("desconto_raw", 0) >= 90:
-        embed.description = (
-            "🔥 **DESCONTO EXCEPCIONAL!**"
-        )
-
-    embed.add_field(
-        name="Preço atual",
-        value=jogo["preco_atual"],
-        inline=True,
+    embed = criar_embed_base(
+        titulo=jogo["titulo"][:256],
+        subtitulo="THE GAME PROFILE",
+        cor=cor,
     )
 
-    embed.add_field(
-        name="Preço original",
-        value=jogo["preco_original"],
-        inline=True,
+    embed.url = jogo["link"]
+
+    chamada = (
+        "Desconto excepcional."
+        if desconto >= 90
+        else "Uma oportunidade em destaque."
     )
 
-    embed.add_field(
-        name="Desconto",
-        value=jogo["desconto_fmt"],
-        inline=True,
+    embed.description = (
+        f"*{chamada}*\n\n"
+        "### 01 / A oferta\n"
+        f"## {jogo['preco_atual']}\n"
+        f"`{formatar_desconto(jogo)}` · "
+        f"Antes: ~~{jogo['preco_original']}~~"
     )
 
-    if "nota" in jogo:
+    if jogo.get("nota"):
         embed.add_field(
-            name="Aprovação",
-            value=jogo["nota"],
+            name="02 / Aprovação",
+            value=f"**{jogo['nota']}**",
             inline=True,
         )
 
-    if "popularidade" in jogo:
+    if jogo.get("popularidade") is not None:
+        quantidade = (
+            f"{jogo['popularidade']:,}"
+            .replace(",", ".")
+        )
+
         embed.add_field(
             name="Avaliações",
-            value=f"{jogo['popularidade']:,}",
+            value=quantidade,
             inline=True,
         )
 
-    app_id = jogo.get("id")
-
-    if app_id:
-        embed.set_image(
-            url=(
-                "https://cdn.akamai.steamstatic.com/"
-                f"steam/apps/{app_id}/header.jpg"
-            )
-        )
-
-    embed.set_footer(
-        text="Vanilla Engine • Steam Brasil"
+    embed.add_field(
+        name="Disponibilidade",
+        value=f"[Acessar Steam]({jogo['link']})",
+        inline=False,
     )
+
+    capa = obter_capa(jogo.get("id"))
+
+    if capa:
+        embed.set_image(url=capa)
 
     return embed

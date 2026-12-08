@@ -26,7 +26,7 @@ class MenuOfertas(discord.ui.Select):
         ]
 
         super().__init__(
-            placeholder="Selecione um jogo",
+            placeholder="Explorar seleção...",
             min_values=1,
             max_values=1,
             options=opcoes,
@@ -65,9 +65,8 @@ class PainelOfertasView(discord.ui.View):
         return True
 
     @discord.ui.button(
-        label="Voltar às ofertas",
+        label="Voltar à seleção",
         style=discord.ButtonStyle.secondary,
-        emoji="↩️",
         row=1,
     )
     async def voltar(self, interaction, button):

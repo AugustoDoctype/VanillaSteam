@@ -1,53 +1,35 @@
-import discord
-import os
-import aiohttp
-import logging
-from logging.handlers import RotatingFileHandler
-from discord.ext import commands, tasks
-from dotenv import load_dotenv
-from datetime import time, datetime, timezone, timedelta
+
 import asyncio
+import discord
+import aiohttp
 
-# ==========================================
-# 1. CONFIGURAÇÕES INICIAIS E DESIGN
-# ==========================================
-load_dotenv()
-TOKEN = os.getenv('DISCORD_TOKEN')
-ID_CANAL_OFERTAS = 1440018888573194514 
+from discord.ext import commands, tasks
+from datetime import datetime
 
-# --- DESIGN PADRONIZADO (CORES E ICONES) ---
-COR_PRINCIPAL = 0x1b2838  # Azul Steam (Vanilla Padrão)
-COR_SUCESSO = 0x2ecc71    # Verde para Indies e Suplementos
-COR_HYPE = 0xe91e63       # Rosa/Vermelho para Blockbusters
+from config import (
+    TOKEN,
+    ID_CANAL_OFERTAS,
+    COMMAND_PREFIX,
+    COR_PRINCIPAL,
+    COR_SUCESSO,
+    COR_HYPE,
+    EMOJIS_RANK,
+    LOJAS_CHEAPSHARK,
+    HORARIOS_JORNAL,
+    fuso_brasilia,
+)
 
-EMOJIS_RANK = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟"]
-LOJAS_CHEAPSHARK = {"1": "Steam", "3": "Green Man Gaming", "7": "GOG", "25": "Epic Games"}
+from utils.logger import logger
 
-# --- CONFIGURAÇÃO DE HORÁRIOS BRASÍLIA (UTC-3) ---
-fuso_brasilia = timezone(timedelta(hours=-3))
-HORARIOS_JORNAL = [
-    time(hour=10, minute=0, tzinfo=fuso_brasilia),   # Edição Matinal
-    time(hour=14, minute=30, tzinfo=fuso_brasilia)  # Edição Pós-Atualização Steam
-]
 
-# --- SISTEMA DE LOGS ROTATIVO ---
-logger = logging.getLogger("Vanilla")
-logger.setLevel(logging.INFO)
-formatador = logging.Formatter('%(asctime)s [%(levelname)s] %(name)s: %(message)s', datefmt='%Y-%m-%d %H:%M:%S')
-
-file_handler = RotatingFileHandler("vanilla.log", maxBytes=5*1024*1024, backupCount=2, encoding="utf-8")
-file_handler.setFormatter(formatador)
-stream_handler = logging.StreamHandler()
-stream_handler.setFormatter(formatador)
-
-logger.addHandler(file_handler)
-logger.addHandler(stream_handler)
-logger.propagate = False 
-
-# --- INSTÂNCIA DO BOT ---
+# Instância do bot
 intents = discord.Intents.default()
 intents.message_content = True
-bot = commands.Bot(command_prefix="!", intents=intents)
+
+bot = commands.Bot(
+    command_prefix=COMMAND_PREFIX,
+    intents=intents,
+)
 
 
 # ==========================================

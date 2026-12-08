@@ -21,6 +21,91 @@ def obter_miniatura(app_id):
     )
 
 
+def criar_destaque(
+    container, jogo, nome_etiqueta, indice=None, *, rotulo="DESTAQUE DA SELEÇÃO"
+):
+    nome = discord.utils.escape_markdown(
+        jogo["titulo"][:150]
+    )
+
+    capa = obter_capa(jogo.get("id"))
+
+    atual = jogo["preco_atual"]
+    original = jogo["preco_original"]
+    desconto = formatar_desconto(jogo)
+    link = jogo["link"]
+
+    if capa:
+        container.add_item(
+            discord.ui.MediaGallery(
+                discord.MediaGalleryItem(
+                    media=capa, description=f"Capa de {jogo['titulo'][:150]}"
+                )
+            )
+        )
+
+    prefixo = f"{indice + 1:02d} · " if indice is not None else ""
+    container.add_item(
+        discord.ui.TextDisplay(
+            f"-# {rotulo}\n"
+            f"## {prefixo}[{nome}]({link})"
+        )
+    )
+
+    imagem_preco = None
+    try:
+        imagem_preco = criar_tag_preco(atual, original, desconto)
+    except Exception:
+        logger.exception("Falha ao gerar etiqueta de preço.")
+
+    if imagem_preco is not None:
+        container.add_item(
+            discord.ui.MediaGallery(
+                discord.MediaGalleryItem(
+                    media=f"attachment://{nome_etiqueta}",
+                    description=(
+                        f"Preço atual: {atual}. "
+                        f"Desconto: {desconto}. "
+                        f"Preço original: {original}."
+                    ),
+                )
+            )
+        )
+
+    else:
+        # Fallback caso o Pillow falhe
+        container.add_item(
+            discord.ui.TextDisplay(
+                f"## {atual}\n"
+                f"`{desconto}` · "
+                f"Antes: ~~{original}~~"
+            )
+        )
+
+    if jogo.get("nota"):
+        container.add_item(
+            discord.ui.TextDisplay(
+                f"-# {jogo['nota']} "
+                "de aprovação na Steam"
+            )
+        )
+
+    container.add_item(
+        discord.ui.ActionRow(
+            discord.ui.Button(
+                label="Ver na Steam",
+                style=discord.ButtonStyle.link,
+                url=link,
+            )
+        )
+    )
+
+    container.add_item(
+        discord.ui.Separator()
+    )
+    return imagem_preco
+
+
 class EditorialView(discord.ui.LayoutView):
 
     def __init__(
@@ -28,12 +113,15 @@ class EditorialView(discord.ui.LayoutView):
         jogos,
         autor_id,
         categoria="premium",
+        *,
+        titulo=None,
     ):
         super().__init__(timeout=300)
 
         self.jogos = jogos
         self.autor_id = autor_id
         self.categoria = categoria
+        self.titulo = titulo
 
         self.pagina = 0
         self.por_pagina = 5
@@ -72,91 +160,13 @@ class EditorialView(discord.ui.LayoutView):
             CATEGORIAS["premium"],
         )
 
+        titulo = self.titulo or estilo["titulo"]
         container.add_item(
             discord.ui.TextDisplay(
                 "-# V A N I L L A / EDITORIAL\n"
-                f"# {estilo['titulo']}\n"
+                f"# {titulo}\n"
                 f"-# {len(self.jogos)} ofertas selecionadas"
                 " • Steam Brasil"
-            )
-        )
-
-        container.add_item(
-            discord.ui.Separator()
-        )
-
-    def criar_destaque(self, container, jogo, indice):
-        nome = discord.utils.escape_markdown(
-            jogo["titulo"][:150]
-        )
-
-        capa = obter_capa(jogo.get("id"))
-
-        atual = jogo["preco_atual"]
-        original = jogo["preco_original"]
-        desconto = formatar_desconto(jogo)
-        link = jogo["link"]
-
-        if capa:
-            container.add_item(
-                discord.ui.MediaGallery(
-                    discord.MediaGalleryItem(
-                        media=capa
-                    )
-                )
-            )
-
-        container.add_item(
-            discord.ui.TextDisplay(
-                "-# DESTAQUE DA SELEÇÃO\n"
-                f"## {indice + 1:02d} · [{nome}]({link})"
-            )
-        )
-
-        try:
-            self._imagem_preco = criar_tag_preco(atual, original, desconto)
-        except Exception:
-            logger.exception("Falha ao gerar etiqueta de preço.")
-
-        if self._imagem_preco is not None:
-            container.add_item(
-                discord.ui.MediaGallery(
-                    discord.MediaGalleryItem(
-                        media=f"attachment://{self.nome_etiqueta}",
-                        description=(
-                            f"Preço atual: {atual}. "
-                            f"Desconto: {desconto}. "
-                            f"Preço original: {original}."
-                        ),
-                    )
-                )
-            )
-
-        else:
-            # Fallback caso o Pillow falhe
-            container.add_item(
-                discord.ui.TextDisplay(
-                    f"## {atual}\n"
-                    f"`{desconto}` · "
-                    f"Antes: ~~{original}~~"
-                )
-            )
-
-        if jogo.get("nota"):
-            container.add_item(
-                discord.ui.TextDisplay(
-                    f"-# {jogo['nota']} "
-                    "de aprovação na Steam"
-                )
-            )
-
-        container.add_item(
-            discord.ui.ActionRow(
-                discord.ui.Button(
-                    label="Ver na Steam",
-                    style=discord.ButtonStyle.link,
-                    url=link,
-                )
             )
         )
 
@@ -286,7 +296,9 @@ class EditorialView(discord.ui.LayoutView):
 
         inicio = self.pagina * self.por_pagina
         destaque, *ofertas = self.jogos[inicio:inicio + self.por_pagina]
-        self.criar_destaque(container, destaque, inicio)
+        self._imagem_preco = criar_destaque(
+            container, destaque, self.nome_etiqueta, inicio
+        )
 
         for indice, jogo in enumerate(ofertas, start=inicio + 1):
             self.criar_oferta(container, jogo, indice)

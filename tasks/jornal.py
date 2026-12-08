@@ -1,18 +1,22 @@
-
 import asyncio
-import discord
-
+import sqlite3
 from datetime import datetime
+from uuid import uuid4
+
+import discord
 from discord.ext import commands, tasks
 
 from config import (
     ID_CANAL_OFERTAS,
     HORARIOS_JORNAL,
+    JORNAL_DB_PATH,
+    JORNAL_RETENCAO_DIAS,
     fuso_brasilia,
 )
 
 from services.http_client import criar_sessao
 
+from core.curadoria import curar_edicao
 from core.ofertas import (
     buscar_promocoes_premium,
     buscar_promocoes_hype,
@@ -20,7 +24,9 @@ from core.ofertas import (
 )
 
 from core.vitrine import obter_aba_ofertas
-from views.embeds import criar_embed_ofertas
+from services.edicoes import RepositorioEdicoes
+from views.editorial import EditorialView
+from views.jornal import BotaoCategoria, JornalView, TODAS
 from utils.logger import logger
 
 
@@ -29,12 +35,19 @@ class Jornal(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.lock = asyncio.Lock()
+        self.edicoes = RepositorioEdicoes(JORNAL_DB_PATH, JORNAL_RETENCAO_DIAS)
 
     async def cog_load(self):
+        try:
+            await asyncio.to_thread(self.edicoes.inicializar)
+        except (OSError, sqlite3.Error):
+            logger.exception("Não foi possível inicializar o banco do Vanilla Daily.")
+        self.bot.add_dynamic_items(BotaoCategoria)
         self.jornal_automatico.start()
 
     def cog_unload(self):
         self.jornal_automatico.cancel()
+        self.bot.remove_dynamic_items(BotaoCategoria)
 
     async def publicar(self):
 
@@ -68,14 +81,14 @@ class Jornal(commands.Cog):
                 ("indies", indies[:3]),
             ]
 
-            embeds = []
+            selecoes = {}
             publicados = set()
 
             for categoria, jogos in categorias:
                 exclusivos = []
 
                 for jogo in jogos:
-                    app_id = jogo["id"]
+                    app_id = str(jogo["id"])
 
                     if app_id in publicados:
                         continue
@@ -83,14 +96,9 @@ class Jornal(commands.Cog):
                     publicados.add(app_id)
                     exclusivos.append(jogo)
 
-                if exclusivos:
-                    embeds.append(
-                        criar_embed_ofertas(
-                            exclusivos, categoria
-                        )
-                    )
+                selecoes[categoria] = exclusivos
 
-            if not embeds:
+            if not publicados:
                 logger.warning("Jornal sem ofertas válidas.")
                 return "Nenhuma oferta válida encontrada."
 
@@ -103,20 +111,21 @@ class Jornal(commands.Cog):
                 else "Edição da Tarde"
             )
 
-            cabecalho = discord.Embed(
-                title="📰 VANILLA DAILY",
-                description=(
-                    f"**{edicao} • {data}**\n\n"
-                    "Confira os destaques e as melhores "
-                    "ofertas selecionadas na Steam Brasil."
-                ),
-                color=0x1B2838,
-            )
+            edicao_id = uuid4().hex
+            historico = await asyncio.to_thread(self.edicoes.destaques_recentes)
+            destaque, previas = curar_edicao(selecoes, historico)
+            view = JornalView(edicao_id, edicao, data, selecoes, destaque, previas)
+            # Grave a seleção antes do envio para que os botões possam responder
+            # mesmo se o Discord aceitar a mensagem e a conexão cair em seguida.
+            await asyncio.to_thread(self.edicoes.salvar, edicao_id, selecoes)
+            await canal.send(view=view, files=view.criar_anexos())
 
-            await canal.send(embed=cabecalho)
-
-            for embed in embeds:
-                await canal.send(embed=embed)
+            try:
+                await asyncio.to_thread(
+                    self.edicoes.registrar_destaque, edicao_id, destaque["id"]
+                )
+            except (OSError, sqlite3.Error):
+                logger.exception("Não foi possível registrar o destaque publicado.")
 
             logger.info(
                 f"Vanilla Daily publicado: "
@@ -141,6 +150,37 @@ class Jornal(commands.Cog):
             return (
                 "Falha na publicação. "
                 "Consulte os logs."
+            )
+
+    async def abrir_categoria(self, interaction, edicao_id, categoria):
+        await interaction.response.defer(thinking=True, ephemeral=True)
+
+        try:
+            titulo = None
+            estilo = categoria
+            if categoria == TODAS:
+                edicao = await asyncio.to_thread(self.edicoes.obter_edicao, edicao_id)
+                jogos = [jogo for selecao in (edicao or {}).values() for jogo in selecao]
+                titulo = "Todas as ofertas"
+                estilo = "premium"
+            else:
+                jogos = await asyncio.to_thread(
+                    self.edicoes.obter_categoria, edicao_id, categoria
+                )
+            if not jogos:
+                await interaction.edit_original_response(
+                    content="Esta seleção do Vanilla Daily não está mais disponível."
+                )
+                return
+
+            view = EditorialView(jogos, interaction.user.id, estilo, titulo=titulo)
+            view.message = await interaction.edit_original_response(
+                view=view, attachments=view.criar_anexos()
+            )
+        except Exception:
+            logger.exception("Falha ao abrir categoria do Vanilla Daily.")
+            await interaction.edit_original_response(
+                content="Não foi possível abrir a seleção."
             )
 
     @tasks.loop(time=HORARIOS_JORNAL)

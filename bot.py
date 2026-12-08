@@ -53,7 +53,7 @@ bot = VanillaBot(
 
 if __name__ == "__main__":
 
-    if not TOKEN:
+    if not TOKEN or TOKEN == "seu_token_aqui":
         raise RuntimeError(
             "DISCORD_TOKEN não configurado."
         )

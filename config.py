@@ -1,13 +1,24 @@
 
 import os
 from datetime import time, timezone, timedelta
+from pathlib import Path
 from dotenv import load_dotenv
 
-load_dotenv()
+RAIZ_PROJETO = Path(__file__).resolve().parent
+load_dotenv(RAIZ_PROJETO / ".env")
 
 # Credenciais e configurações do Discord
-TOKEN = os.getenv("DISCORD_TOKEN")
-ID_CANAL_OFERTAS = int(os.getenv("ID_CANAL_OFERTAS", "0"))
+TOKEN = (os.getenv("DISCORD_TOKEN") or "").strip()
+
+
+def ler_inteiro(nome, padrao):
+    valor = (os.getenv(nome) or "").strip() or padrao
+    if not valor.isascii() or not valor.isdecimal() or len(valor) > 20:
+        raise ValueError(f"{nome} deve ser um número inteiro positivo.")
+    return int(valor)
+
+
+ID_CANAL_OFERTAS = ler_inteiro("ID_CANAL_OFERTAS", "0")
 COMMAND_PREFIX = "!"
 
 # Identidade visual — Vanilla Engine
@@ -43,3 +54,11 @@ HORARIOS_JORNAL = [
     time(hour=10, minute=0, tzinfo=fuso_brasilia),
     time(hour=14, minute=30, tzinfo=fuso_brasilia),
 ]
+
+JORNAL_DB_PATH = Path(os.getenv("JORNAL_DB_PATH") or "data/vanilla_daily.sqlite3")
+if not JORNAL_DB_PATH.is_absolute():
+    JORNAL_DB_PATH = RAIZ_PROJETO / JORNAL_DB_PATH
+
+JORNAL_RETENCAO_DIAS = ler_inteiro("JORNAL_RETENCAO_DIAS", "30")
+if JORNAL_RETENCAO_DIAS < 1:
+    raise ValueError("JORNAL_RETENCAO_DIAS deve ser maior que zero.")

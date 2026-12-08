@@ -1,13 +1,10 @@
-
 import discord
 
 from math import isfinite
 from datetime import datetime, timezone
+from urllib.parse import quote
 from discord import app_commands
 from discord.ext import commands
-
-from config import COR_PRINCIPAL
-from core.ofertas import formatar_preco
 
 from services.http_client import criar_sessao
 
@@ -24,6 +21,7 @@ from services.steam import (
 
 from services.currency import obter_cotacao_dolar
 from utils.logger import logger
+from views.busca import BuscaView
 
 
 class Busca(commands.Cog):
@@ -144,84 +142,8 @@ class Busca(commands.Cog):
                             await obter_lojas(session) or []
                         )
 
-            # Construção do embed
-            embed = discord.Embed(
-                title=titulo[:256],
-                url=(
-                    f"https://store.steampowered.com/app/{app_id}"
-                ),
-                color=COR_PRINCIPAL,
-            )
-
-            imagem = detalhes.get("header_image")
-
-            if imagem:
-                embed.set_image(url=imagem)
-
-            # Preço e disponibilidade
-            if gratuito:
-                embed.description = (
-                    "🟢 **Jogo gratuito (Free-to-Play)**"
-                )
-
-                embed.add_field(
-                    name="Preço",
-                    value="Gratuito",
-                    inline=False,
-                )
-
-            elif (
-                isinstance(preco, dict)
-                and preco.get("currency") == "BRL"
-            ):
-                atual = (
-                    preco.get("final_formatted")
-                    or formatar_preco(preco["final"])
-                )
-
-                original = (
-                    preco.get("initial_formatted")
-                    or formatar_preco(preco["initial"])
-                )
-
-                desconto = int(
-                    preco.get("discount_percent", 0)
-                )
-
-                if desconto > 0:
-                    embed.description = "🔥 **Promoção ativa!**"
-
-                    embed.add_field(
-                        name="Preço original",
-                        value=f"~~{original}~~",
-                        inline=True,
-                    )
-
-                    embed.add_field(
-                        name="Preço atual",
-                        value=f"**{atual}**",
-                        inline=True,
-                    )
-
-                    embed.add_field(
-                        name="Desconto",
-                        value=f"{desconto}%",
-                        inline=True,
-                    )
-
-                else:
-                    embed.add_field(
-                        name="Preço atual",
-                        value=atual,
-                        inline=False,
-                    )
-
-            else:
-                embed.add_field(
-                    name="Preço",
-                    value="Preço regional indisponível.",
-                    inline=False,
-                )
+            texto_minima = None
+            texto_lojas = None
 
             # Histórico internacional
             if historico:
@@ -235,14 +157,13 @@ class Busca(commands.Cog):
                     if not isfinite(valor_usd) or valor_usd < 0:
                         raise ValueError("Preço inválido")
 
-                    texto = f"US$ {valor_usd:.2f}"
+                    texto = f"**US$ {valor_usd:.2f}**"
 
                     if cotacao is not None:
                         estimativa = valor_usd * cotacao
 
                         texto += (
-                            f"\nConversão estimada: "
-                            f"R$ {estimativa:.2f}"
+                            f" · ~R$ {estimativa:.2f}"
                         )
 
                     if minima.get("date"):
@@ -251,17 +172,12 @@ class Busca(commands.Cog):
                             tz=timezone.utc,
                         ).strftime("%d/%m/%Y")
 
-                        texto += f"\nRegistrado em: {data}"
+                        texto += f" · {data}"
 
-                    texto += (
-                        "\n*Histórico internacional, não "
-                        "representa a mínima brasileira.*"
-                    )
-
-                    embed.add_field(
-                        name="📉 Menor preço registrado",
-                        value=texto,
-                        inline=False,
+                    texto_minima = (
+                        f"**Menor preço histórico internacional**\n{texto}\n"
+                        "-# Dados da CheapShark. A conversão é estimada e o valor "
+                        "não representa a mínima brasileira."
                     )
 
                 except (
@@ -320,18 +236,17 @@ class Busca(commands.Cog):
                 linhas = []
 
                 for valor, loja, deal_id in alternativas[:5]:
-                    linha = f"**{loja}** — US$ {valor:.2f}"
+                    nome_loja = discord.utils.escape_markdown(loja)
+                    oferta_url = (
+                        "https://www.cheapshark.com/redirect"
+                        f"?dealID={quote(str(deal_id), safe='%')}"
+                    )
+                    linha = f"[{nome_loja}]({oferta_url}) · US$ {valor:.2f}"
 
                     if cotacao is not None:
                         linha += (
                             f" (~R$ {valor * cotacao:.2f})"
                         )
-
-                    linha += (
-                        "\n[Acessar oferta]"
-                        "(https://www.cheapshark.com/"
-                        f"redirect?dealID={deal_id})"
-                    )
 
                     if len("\n".join(linhas + [linha])) > 1000:
                         break
@@ -339,27 +254,21 @@ class Busca(commands.Cog):
                     linhas.append(linha)
 
                 if linhas:
-                    embed.add_field(
-                        name="🌍 Lojas alternativas",
-                        value="\n".join(linhas),
-                        inline=False,
+                    lista = "\n".join(linhas)
+                    texto_lojas = (
+                        f"**Lojas alternativas**\n{lista}\n"
+                        "-# Preços internacionais via CheapShark. Valores em reais "
+                        "são estimativas. Confira preço e disponibilidade na sua região."
                     )
 
-            embed.add_field(
-                name="Loja oficial",
-                value=(
-                    "[Abrir na Steam]"
-                    f"(https://store.steampowered.com/app/{app_id})"
-                ),
-                inline=False,
+            view = BuscaView(
+                app_id, titulo, detalhes.get("header_image"),
+                gratuito, preco, texto_minima, texto_lojas,
             )
-
-            embed.set_footer(
-                text="Vanilla Engine • Steam e CheapShark"
-            )
-
             await interaction.edit_original_response(
-                embed=embed
+                view=view,
+                attachments=view.criar_anexos(),
+                allowed_mentions=discord.AllowedMentions.none(),
             )
 
         except Exception:

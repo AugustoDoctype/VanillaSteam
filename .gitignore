@@ -1,11 +1,26 @@
 # Ignorar arquivos de configuração local e senhas
 .env
+.env.*
+!.env.example
 
 # Ignorar arquivos de log
 *.log
-vanilla.log
+*.log.*
 
 # Ignorar pastas virtuais do Python (se usar)
 __pycache__/
 .venv/
 venv/
+*.py[cod]
+.pytest_cache/
+.coverage*
+
+# Experimento local de renderização
+/teste_pillow.py
+/tag_preco.png
+/vanillasteam-discloud*.zip
+
+# Arquivos locais do Vanilla Daily
+*.sqlite3
+*.sqlite3-*
+/data/

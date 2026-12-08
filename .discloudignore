@@ -1,0 +1,12 @@
+.git
+.venv
+venv
+__pycache__
+.pytest_cache
+data
+tests
+teste_pillow.py
+tag_preco.png
+vanilla.log
+vanilla.log.1
+vanilla.log.2
